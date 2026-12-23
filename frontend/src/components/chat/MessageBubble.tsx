@@ -1,6 +1,8 @@
 "use client";
 
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 import { Bot, User } from "lucide-react";
 import { ChatMessage } from "@/lib/types";
 import ToolCallDisplay from "./ToolCallDisplay";
@@ -12,12 +14,65 @@ interface Props {
   showToolCalls?: boolean;
 }
 
+// 找到从 start 处 '{' 开始、与之配对的 '}' 位置（跳过字符串内的括号）
+function findJsonEnd(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+// 剥离模型意外复述出来的内部评审 JSON（result + criteria 结构），保留其余正文
+function stripInternalJson(text: string): string {
+  if (typeof text !== "string" || !text) return text ?? "";
+  const marker =
+    /\{\s*"result"\s*:\s*"(?:satisfied|needs_revision|failed|max_iterations_reached|grader_error)"/g;
+  const ranges: Array<[number, number]> = [];
+  let match: RegExpExecArray | null;
+  while ((match = marker.exec(text)) !== null) {
+    const end = findJsonEnd(text, match.index);
+    if (end > match.index) {
+      ranges.push([match.index, end]);
+      marker.lastIndex = end;
+    }
+  }
+  let out = text;
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const [start, end] = ranges[i];
+    out = out.slice(0, start) + out.slice(end);
+  }
+  const cleaned = out.trimEnd();
+  return cleaned || "（本轮无正文输出）";
+}
+
 export default function MessageBubble({
   message,
   isStreaming,
   showToolCalls = true,
 }: Props) {
   const isUser = message.role === "user";
+  const displayContent = isUser ? message.content : stripInternalJson(message.content);
 
   return (
     <div
@@ -47,16 +102,16 @@ export default function MessageBubble({
 
         {/* 消息内容 */}
         {isUser ? (
-          <p className="text-sm whitespace-pre-wrap">{message.content}</p>
-        ) : isStreaming && !message.content ? (
+          <p className="text-sm whitespace-pre-wrap">{displayContent}</p>
+        ) : isStreaming && !displayContent ? (
           <StreamingText text="" />
         ) : isStreaming ? (
-          <div className="text-sm markdown-body">
-            <StreamingText text={message.content} />
+          <div className="text-sm">
+            <StreamingText text={displayContent} />
           </div>
         ) : (
           <div className="text-sm markdown-body">
-            <ReactMarkdown>{message.content}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{displayContent}</ReactMarkdown>
           </div>
         )}
 

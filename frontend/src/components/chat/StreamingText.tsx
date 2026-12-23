@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 
 interface Props {
   text: string;
@@ -76,13 +79,14 @@ export default function StreamingText({ text, speed = 2 }: Props) {
   const displayedText = text.slice(0, displayedCount);
   const isComplete = displayedCount >= text.length;
 
+  // 流式阶段也用 Markdown 渲染（含 GFM 表格），打字机效果由 displayedText 逐字推进实现
   return (
-    <span className="whitespace-pre-wrap">
-      {displayedText}
+    <div className="markdown-body">
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{displayedText}</ReactMarkdown>
       {/* 打字光标 */}
       {!isComplete && (
         <span className="inline-block w-[2px] h-[1em] bg-blue-500 ml-0.5 align-middle animate-pulse" />
       )}
-    </span>
+    </div>
   );
 }
